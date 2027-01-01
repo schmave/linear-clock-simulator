@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Linear clock simulator</title>
+<meta name="description" content="Interactive 3D simulation of a wall-mounted linear clock, or crankie: a vertical paper spool, stepped cord drum, redirect pulley and counterweight hanging from a moving pulley on a doubled string, with a motor winch pulling the strip by one string, split into a Y at the clamp bar, along a wooden ledge from 7 am to 5 pm. Scrub the time, change span, diameters, weight and mounting height, switch camera views, run the home switch routine, or release the winch to watch gravity rewind it. White paper and orange cord on a cobalt blue wall.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;650&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1434);--ink:light-dark(#10183c,#eef1ff);--soft:light-dark(#4b5478,#aeb8e4);--line:light-dark(#d5d9ea,#2b3770);--field:light-dark(#eceffa,#1a2454);--blue:light-dark(#2447c9,#9db2ff);--on:light-dark(#fff,#0d1434);--hot:light-dark(#b93408,#ff9a6b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,Helvetica,Arial,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 350px;overflow:hidden}
+main{display:grid;grid-template-rows:minmax(0,1fr) auto;height:100%;min-height:0}
+#stage{position:relative;overflow:hidden;background:#2447c9;min-height:0}
+#stage canvas{display:block;position:absolute;inset:0;touch-action:none}
+#head{position:absolute;left:20px;top:16px;color:#fff;pointer-events:none;z-index:1;background:#101a4ecc;padding:8px 12px;border-radius:4px}
+h1{font-size:20px;font-weight:650;margin:0;line-height:1.2}
+#clock{font-size:clamp(38px,6vw,60px);font-weight:500;line-height:1.05;font-variant-numeric:tabular-nums}
+#state{font-size:15px;max-width:26ch}
+.lab{position:absolute;left:0;top:0;color:#fff;font-size:13px;font-weight:500;white-space:nowrap;pointer-events:none;background:#101a4ecc;padding:2px 7px;border-radius:3px}
+#cap{position:absolute;right:12px;color:#fff;font-size:13px;pointer-events:none;background:#101a4e;padding:4px 8px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 20px}
+#bar input{flex:1 1 220px}
+aside{overflow-y:auto;padding:16px 20px 28px;border-left:1px solid var(--line)}
+h2{font-size:17px;font-weight:650;margin:22px 0 8px}
+aside h2:first-child{margin-top:0}
+button,select{font:inherit;color:var(--ink);background:var(--field);border:0;border-radius:4px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{background:var(--line)}
+button[aria-pressed=true],#play{background:var(--blue);color:var(--on)}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.views button{padding:0 6px}.views button:last-child:nth-child(odd){grid-column:1/-1}
+label{display:grid;grid-template-columns:1fr auto;gap:0 8px;margin-bottom:6px}
+label output{font-weight:650;font-variant-numeric:tabular-nums}
+label input,label select{grid-column:1/-1;width:100%}
+input[type=range]{height:32px;margin:0;accent-color:var(--blue);cursor:pointer}
+label.tick{display:flex;align-items:center;min-height:44px;margin:0}
+label.tick input{width:20px;height:20px;accent-color:var(--blue)}
+dl{margin:0;display:grid;grid-template-columns:1fr auto;gap:5px 12px}
+dt{color:var(--soft)}dd{margin:0;font-weight:650;text-align:right;font-variant-numeric:tabular-nums}
+#checks{margin:0;padding:0;list-style:none}
+#checks li{padding:8px 0;border-top:1px solid var(--line);font-size:15px}
+#checks b{display:block;font-weight:650}#checks .bad b{color:var(--hot)}
+.note{font-size:14px;color:var(--soft)}
+#free,#cut{width:100%}
+@media(max-width:860px){body{display:block;overflow:auto}main{height:78vh;height:78svh;min-height:460px}aside{border:0;overflow:visible}#bar{padding:10px 16px}#head{left:16px}}
+</style>
+</head>
+<body>
+<main>
+  <div id="stage">
+    <div id="head"><h1>Linear clock simulator</h1><div id="clock">12:30</div><div id="state">Loading the 3D view</div></div>
+    <div id="cap"><span>From above, wall at top</span><span id="dir"></span></div>
+  </div>
+  <div id="bar">
+    <button id="play">Pause</button>
+    <input id="time" type="range" min="0" max="600" step="0.1" aria-label="Time of day, 7 am to 5 pm">
+    <select id="speed" aria-label="Simulation speed"><option value="1">Real time</option><option value="60">60× speed</option><option value="600">600× speed</option><option value="2400">2400× speed</option></select>
+    <button id="now">Go to now</button>
+  </div>
+</main>
+<aside>
+  <h2>View</h2>
+  <div class="views" id="views"></div>
+  <label class="tick"><input type="checkbox" id="labels"> Part labels</label>
+  <h2>Right now</h2>
+  <dl id="read"></dl>
+  <h2>Does it work?</h2>
+  <ul id="checks"></ul>
+  <h2>Home switch</h2>
+  <p class="note" style="margin-top:0">The motor forgets its position when the power goes out. It finds the switch, calls that zero, then returns to the time.</p>
+  <button id="cut">Restore power and find home</button>
+  <h2>Gravity rewind</h2>
+  <p class="note" style="margin-top:0">Lets the winch spin freely, as if the gearbox failed, so only the counterweight acts on the paper.</p>
+  <button id="free">Release the winch</button>
+  <h2>Build</h2>
+  <div id="form"></div>
+  <label class="tick"><input type="checkbox" id="pipe"> Weight in a 2″ pipe</label>
+  <button id="reset">Reset build</button>
+  <p class="note">Assumes 2 mm cord, a 12″ tall strip, three spare paper wraps, two spare cord wraps, two spare string wraps, a 0.15 kg clamp bar, a 1 kg spool and 2 N of total friction, including the ledge. Pulley-block losses are ignored.</p>
+</aside>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i), IN=.0254, FT=.3048, LB=.45359237, G=9.80665, PI=Math.PI;
+const FRICTION=2, BAR=.15, SPOOL=1, CORD=.001, PITCH=.0023, LINE=.0005, LPITCH=.0011, FOOT=.008, YH=3*.0254, YD=3.5*.0254, HOME=.25*.0254, STOP=-.01;   // switch trips 1/4 in left of 7:00, bumper just past it
+// Y legs: 3 in above and below centre, knot 3.5 in ahead
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const BUILD={span:10,core:3.5,drum:1.125,weight:6,height:7.5,winch:1.5,drive:'worm',rig:'2',medium:'0.15',pipe:false};
+const FIELDS=[
+ ['span','Span',5,20,1,v=>v+' ft'],['core','Spool tube diameter',3,4,.125,v=>v+'″'],
+ ['drum','Cord drum diameter',.75,2,.125,v=>v+'″'],['winch','Winch drum diameter',1,2.5,.25,v=>v+'″'],['weight','Counterweight',1,8,.5,v=>v+' lb'],
+ ['height','Drum height above floor',3,10,.25,v=>v+' ft']];
+const SELECTS=[
+ ['rig','Cord rigging',[['2','Doubled string, half the travel'],['1','Single string, full travel']]],
+ ['drive','Winch motor',[['worm','Stepper with 30:1 worm gearbox'],['direct','Stepper alone, 40 N·cm']]],
+ ['medium','Strip material (assumed thickness)',[['0.1','Paper, 0.10 mm'],['0.15','Tyvek, 0.15 mm'],['0.075','Polyester film, 0.075 mm'],['0.25','Banner fabric, 0.25 mm']]]];
+
+/* ---------- mechanics: everything follows from x, the paper pulled out (m) ---------- */
+function mech(b){
+  const L=b.span*FT, R0=b.core*IN/2, t=b.medium/1000, rd=b.drum*IN/2+CORD, rw=b.winch*IN/2+LINE, k=+b.rig, m=b.weight*LB;
+  const spare=3*2*PI*R0;
+  const R=x=>Math.sqrt(R0*R0+(L-x+spare)*t/PI);          // roll radius shrinks as paper leaves
+  const phi=x=>2*PI/t*(R(0)-R(x));                       // axle angle = integral of dx/R
+  const turns=phi(L)/(2*PI), drop=phi(L)*rd/k;
+  const len=m/(7850*PI*.022*.022), H=b.height*FT, gap=.1+(k>1?.05:0);
+  const wTopRaw=x=>H-gap-(phi(L)-phi(x))*rd/k;
+  const wTop=x=>Math.max(len,wTopRaw(x));
+  const slack=x=>wTopRaw(x)<len-1e-6;
+  const pull=x=>slack(x)?0:m*G/k*rd/R(x);                // paper tension, N
+  const mass=x=>BAR+SPOOL*R0*R0/R(x)**2+(slack(x)?0:m*(rd/R(x)/k)**2);
+  return {L,R0,t,rd,rw,k,m,R,phi,turns,drop,len,H,gap,wTop,slack,pull,mass,clear:wTopRaw(0)-len};
+}
+
+function start(saved){
+  let S={min:330,play:!matchMedia('(prefers-reduced-motion:reduce)').matches,speed:'600',labels:true,view:'spool',...BUILD};
+  let kept={};try{kept=JSON.parse(localStorage.getItem('linear-clock-2')||'{}')}catch(e){}
+  for(const src of [kept,saved||{}])for(const q in S)if(typeof src[q]===typeof S[q])S[q]=src[q];
+  const save=()=>{try{localStorage.setItem('linear-clock-2',JSON.stringify(S))}catch(e){}};
+  window.claude?.hot?.snapshot?.(()=>S);
+
+  let M=mech(S), x=S.min/600*M.L, v=0, mode='clock', hit=0, known=true, wait=0;   // clock | rewind, press, back, go (homing) | free | down
+  const homing=()=>['rewind','press','back','go'].includes(mode), loose=()=>mode==='free'||mode==='down';
+  const home=()=>{mode='rewind';known=false;v=0;hit=0;S.play=true};   // afterwards the bar goes to S.min
+
+  /* ---------- controls ---------- */
+  $('form').innerHTML=FIELDS.map(([i,n,a,b,s])=>`<label for="${i}">${n}<output id="${i}-o"></output><input type="range" id="${i}" min="${a}" max="${b}" step="${s}"></label>`).join('')
+    +SELECTS.map(([i,n,o])=>`<label for="${i}">${n}<select id="${i}">${o.map(([a,b])=>`<option value="${a}">${b}</option>`).join('')}</select></label>`).join('');
+  const show=()=>{for(const [i,,,,,f] of FIELDS){$(i).value=S[i];$(i+'-o').textContent=f(S[i])}
+    for(const [i] of SELECTS)$(i).value=S[i];$('pipe').checked=S.pipe;$('labels').checked=S.labels;$('speed').value=S.speed};
+  const change=()=>{const f=x/M.L;M=mech(S);x=f*M.L;v=0;show();build();checks();save()};
+  for(const [i] of FIELDS)$(i).oninput=e=>{S[i]=+e.target.value;change()};
+  for(const [i] of SELECTS)$(i).onchange=e=>{S[i]=e.target.value;change()};
+  $('pipe').onchange=e=>{S.pipe=e.target.checked;change()};
+  $('reset').onclick=()=>{Object.assign(S,BUILD);change()};
+  $('labels').onchange=e=>{S.labels=e.target.checked;save()};
+  $('speed').onchange=e=>{S.speed=e.target.value;save()};
+  const engage=()=>{mode='clock';v=0;hit=0;known=true;S.min=clamp(x/M.L*600,0,600)};
+  $('play').onclick=()=>{if(loose())home();else S.play=!S.play;save()};
+  $('time').oninput=e=>{engage();S.min=+e.target.value;x=S.min/600*M.L;S.play=false;save()};
+  $('now').onclick=()=>{engage();const d=new Date;S.min=clamp((d.getHours()-7)*60+d.getMinutes()+d.getSeconds()/60,0,600);x=S.min/600*M.L;S.speed='1';S.play=S.min<600;show();save()};
+  $('free').onclick=()=>{if(loose())home();else{if(homing())S.min=clamp(x/M.L*600,0,600);mode='free';v=0;known=false}};
+  $('cut').onclick=()=>{home();view('home')};
+
+  const lbf=n=>(n/G/LB).toFixed(2)+' lb', ftin=m=>{const i=Math.round(Math.abs(m)/IN);return i<24?i+' in':Math.floor(i/12)+' ft '+i%12+' in'};
+  function checks(){
+    const p0=M.m*G/M.k*M.rd/M.R(0), p1=M.m*G/M.k*M.rd/M.R(M.L), need=(p1+FRICTION)*M.rw*100, back=p1*M.rw*100, worm=S.drive==='worm', wt=M.L/(2*PI*M.rw), c=M.clear;
+    const fix=M.k>1?'Raise the drum or shrink it.':'Raise the drum, shrink it, or double the string.';
+    const rows=[
+     [c<0,c<0?'Weight lands on the floor':'Weight clears the floor',`It travels ${ftin(M.drop)}. `+(c<0?`It runs out ${ftin(c)} early, so the paper goes slack near 7 am. ${fix}`:`At 7 am it hangs ${ftin(c)} above the floor.`)],
+     [false,'Tension is nearly constant',`${lbf(p0)} at 7 am, ${lbf(p1)} at 5 pm. The roll gets thinner, so the pull rises ${((p1/p0-1)*100).toFixed(1)}%.`],
+     [!worm&&need>20,!worm&&need>20?'Motor margin is thin':'Motor has room to spare',`The winch axle needs about ${need.toFixed(0)} N·cm. `+(worm?'The gearbox leaves the motor only a small part of that.':'The stepper is rated for 40 N·cm holding torque.')],
+     [!worm,worm?'Power loss should hold':'Power loss will let it rewind',`The weight pushes back on the winch with up to ${back.toFixed(0)} N·cm. `+(worm?'A 30:1 worm gearbox usually cannot be turned backward, but test yours under load.':'An unpowered NEMA 17 often resists only about 2. Use the worm gearbox.')],
+     [false,'Foot drag must stay low',`By estimate, the paper can hold the bar upright until the foot drags with about ${lbf(Math.min(p0,p1)/3)}. Past that, one edge of the strip goes slack.`],
+     [false,'String fits in one layer',`The drum takes ${wt.toFixed(1)} turns. With two spare wraps of 1 mm string, make it at least ${(Math.ceil((wt+2)*LPITCH/IN*8)/8)}″ tall.`]];
+    $('checks').innerHTML=rows.map(([b,h,t])=>`<li class="${b?'bad':''}"><b>${h}</b>${t}</li>`).join('');
+  }
+
+  /* ---------- scene ---------- */
+  const stage=$('stage');let gl;
+  try{gl=new THREE.WebGLRenderer({antialias:true})}catch(e){$('state').textContent='This browser could not start WebGL, so the 3D view is unavailable.';show();checks();return}
+  gl.setPixelRatio(Math.min(devicePixelRatio,2));gl.outputEncoding=THREE.sRGBEncoding;gl.shadowMap.enabled=true;gl.shadowMap.type=THREE.PCFSoftShadowMap;gl.autoClear=false;
+  stage.prepend(gl.domElement);
+  const scene=new THREE.Scene, cam=new THREE.PerspectiveCamera(42,1,.02,60), top=new THREE.OrthographicCamera(-1,1,1,-1,.01,3);
+  top.up.set(0,0,-1);cam.layers.enable(1);top.layers.enable(2);   // layer 1: main view only, 2: inset only
+  const only=(o,n)=>(o.layers.set(n),o);
+  const orbit=new THREE.OrbitControls(cam,gl.domElement);orbit.enableDamping=true;orbit.minDistance=.1;orbit.maxDistance=14;
+  scene.add(new THREE.HemisphereLight(0xffffff,0x8090d0,.62));
+  const sun=new THREE.DirectionalLight(0xffffff,.75);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0004;sun.shadow.normalBias=.003;
+  Object.assign(sun.shadow.camera,{left:-1.7,right:1.7,top:1.7,bottom:-1.7,near:.1,far:8});scene.add(sun,sun.target);
+
+  const lin=c=>new THREE.Color(c).convertSRGBToLinear();
+  const mat=(c,r=.6,m=0,o={})=>new THREE.MeshStandardMaterial({color:lin(c),roughness:r,metalness:m,...o});
+  const dark=matchMedia('(prefers-color-scheme:dark)'), night=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':dark.matches};
+  const C={wall:mat(0x2447c9,.95),floor:mat(0xc9cfe6,.9),steel:mat(0xb9c0cc,.35,.45),alu:mat(0xdfe3ea,.45,.25),black:mat(0x1b2033,.6),core:mat(0xc8a06a,.8),
+    flange:mat(0xffffff,.2,0,{transparent:true,opacity:.34,side:THREE.DoubleSide,depthWrite:false}),pipe:mat(0xffffff,.3,0,{transparent:true,opacity:.22,side:THREE.DoubleSide,depthWrite:false}),
+    hot:mat(0xff6a2b,.55),rubber:mat(0x8a2f4f,.9),line:mat(0xffd84a,.5),wood:mat(0xb9814a,.8),edge:new THREE.MeshBasicMaterial({color:0xffffff}),drum:mat(0xf4f5fa,.5),mark:mat(0xff6a2b,.6)};
+  let bgMain;const bgInset=lin(0x2b3a86);
+  const theme=()=>{const n=night();C.wall.color.copy(lin(n?0x1b2f86:0x2f55e0));C.floor.color.copy(lin(n?0x6a75a8:0xc9cfe6));bgMain=lin(n?0x14235f:0x2447c9)};
+  theme();const themeWatch=new MutationObserver(theme);themeWatch.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});dark.addEventListener?.('change',theme);
+
+  const canvas=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=8;return t};
+  const ruled=()=>{const t=canvas(512,512,(g,w,h)=>{g.fillStyle='#fbfaf4';g.fillRect(0,0,w,h);g.fillStyle='#8c95b8';
+    for(let i=0;i<12;i++){const a=i===0?h*.14:i===6?h*.09:h*.05;g.fillRect(i*w/12+2,0,i?3:6,a);g.fillRect(i*w/12+2,h-a,i?3:6,a)}});t.wrapS=THREE.RepeatWrapping;return t};
+  const stripTex=ruled(), rollTex=ruled();
+  const ends=canvas(512,512,(g,w)=>{g.fillStyle='#efede2';g.fillRect(0,0,w,w);g.strokeStyle='#a9a89c';for(let r=8;r<256;r+=5){g.beginPath();g.arc(256,256,r,0,7);g.stroke()}});
+  const P={strip:mat(0xffffff,.85,0,{map:stripTex,side:THREE.DoubleSide}),roll:mat(0xffffff,.85,0,{map:rollTex}),ends:mat(0xffffff,.9,0,{map:ends})};
+
+  let g=null,A={};
+  const keep=new Set([...Object.values(C),...Object.values(P)]);
+  const mesh=(geo,m,parent=g)=>{const o=new THREE.Mesh(geo,m);o.castShadow=!m.transparent;o.receiveShadow=!m.transparent;parent.add(o);return o};
+  const at=(o,a,b,c)=>(o.position.set(a,b,c),o);
+  const cyl=(r,h,m,p,n=48)=>mesh(new THREE.CylinderGeometry(r,r,h,n),m,p), box=(a,b,c,m,p)=>mesh(new THREE.BoxGeometry(a,b,c),m,p);
+  const rod=()=>cyl(CORD,1,C.hot,g,8);
+  const Y=new THREE.Vector3(0,1,0),d=new THREE.Vector3;
+  const join=(o,a,b)=>{d.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);const l=d.length();o.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2);o.scale.set(1,Math.max(l,1e-5),1);o.quaternion.setFromUnitVectors(Y,d.normalize())};
+
+  // string wound in one layer; drawing only its first part shows a partly wound drum
+  const helix=(full,W,y0,rad,pitch,thick,m,parent,seg)=>{
+    class Helix extends THREE.Curve{getPoint(u){const a=u*full,q=PI-W+a;return new THREE.Vector3(Math.sin(q)*rad,y0+a/(2*PI)*pitch,Math.cos(q)*rad)}getPointAt(u){return this.getPoint(u)}getTangentAt(u){return this.getTangent(u)}}
+    const o=mesh(new THREE.TubeGeometry(new Helix,seg,thick,6),m,parent);o.frustumCulled=false;return o};
+  function build(){
+    if(g){scene.remove(g);g.traverse(o=>{o.geometry?.dispose();if(o.material&&!Array.isArray(o.material)&&!keep.has(o.material)){o.material.map?.dispose();o.material.dispose()}})}
+    g=new THREE.Group;scene.add(g);
+    const STRIP=12*IN, FL=3*IN, za=FL+.014, home=.13, dl=(M.turns+4)*PITCH+.006, H=M.H;
+    const yBr=H-dl/2-.022, yFl=yBr-.03, yMid=yFl-.006-STRIP/2, yTop=yMid+STRIP/2, zp=za-M.R0-.002, xEnd=home+M.L;
+    A={za,home,H,dl,yMid,yTop,zp,xEnd,STRIP,yFl};
+    // room
+    const wallW=M.L+6;at(box(wallW,5,.05,C.wall),M.L/2,2.5,-.025);only(at(box(wallW,.05,5,C.floor),M.L/2,-.025,2.5),1);
+    only(at(box(wallW,.1,.014,C.floor),M.L/2,.05,.007),1);
+    only(at(box(wallW,.05,.05,C.wall),M.L/2,H-1,-.025),2);
+    // hour numerals on the wall, with the tick under each
+    for(let h=0;h<=10;h++){const X=home+M.L*h/10,s=Math.min(.13,M.L/14);
+      const t=canvas(256,256,(q)=>{q.fillStyle='#fff';q.font='600 190px Archivo,Helvetica,Arial,sans-serif';q.textAlign='center';q.textBaseline='middle';q.fillText(String((h+6)%12+1),128,136)});
+      const n=at(mesh(new THREE.PlaneGeometry(s,s),new THREE.MeshBasicMaterial({map:t,transparent:true})),X,yTop+.075+s/2,.002);n.castShadow=false;
+      const k=at(mesh(new THREE.PlaneGeometry(.005,.035),new THREE.MeshBasicMaterial({color:0xffffff})),X,yTop+.05,.002);k.castShadow=false}
+    // axle, brackets, bearings
+    const axTop=H+dl/2+.03, axBot=yMid-STRIP/2-.06;at(cyl(.25*IN,axTop-axBot,C.steel),0,(axTop+axBot)/2,za);
+    for(const y of[yBr,axBot+.015]){only(at(box(.05,.008,za+.02,C.black),0,y,(za+.02)/2),1);at(box(.05,.07,.006,C.black),0,y,.003);at(cyl(.011,.012,C.steel),0,y+.004,za)}
+    // spool (turns with the axle)
+    const spool=at(new THREE.Group,0,0,za);g.add(spool);A.spool=spool;
+    at(cyl(M.R0,STRIP+.004,C.core,spool),0,yMid,0);
+    for(const s of[1,-1]){const y=yMid+s*(STRIP/2+.004);at(cyl(FL,.005,C.flange,spool,64),0,y,0);
+      const ring=at(mesh(new THREE.TorusGeometry(FL,.0025,8,64),C.alu,spool),0,y,0);ring.rotation.x=PI/2;
+      at(box(.006,.0065,FL-M.R0-.012,C.mark,spool),0,y,-(FL+M.R0+.012)/2)}
+    at(cyl(M.rd-CORD,dl,C.drum,spool),0,H,0);
+    for(const s of[1,-1])only(at(cyl(M.rd+.006,.003,C.black,spool),0,H+s*dl/2,0),1);
+    at(box(.004,.004,M.rd+.002,C.mark,spool),0,H+dl/2+.003,-(M.rd+.002)/2);
+    // cord wound on the drum: a full helix, of which only the wound part is drawn
+    const W=2*2*PI, full=W+M.phi(M.L), y0=H-dl/2+.005, seg=Math.ceil(full/(2*PI)*36);A.y0=y0;A.W=W;A.seg=seg;A.full=full;
+    A.helix=helix(full,W,y0,M.rd,PITCH,CORD,C.hot,spool,seg);
+    // paper
+    const roll=new THREE.Mesh(new THREE.CylinderGeometry(1,1,STRIP,96,1),[P.roll,P.ends,P.ends]);roll.castShadow=roll.receiveShadow=true;g.add(at(roll,0,yMid,za));roll.rotation.y=PI;A.roll=roll;
+    A.strip=mesh(new THREE.PlaneGeometry(1,STRIP),P.strip);
+    A.edge=only(at(box(1,.003,.003,C.edge),0,0,0),2);
+    // redirect pulley, turning the cord from horizontal to straight down
+    const rp=.02,xp=-.3,zc=za-M.rd,yp=H-rp;Object.assign(A,{rp,xp,zc,yp});
+    const pul=at(new THREE.Group,xp,yp,zc);g.add(pul);A.pul=pul;
+    const wheel=cyl(rp-CORD,.008,C.alu,pul);wheel.rotation.x=PI/2;for(const s of[1,-1]){const r=at(cyl(rp+.004,.002,C.alu,pul),0,0,s*.005);r.rotation.x=PI/2}
+    at(box(.005,rp,.0135,C.mark,pul),0,rp/2,0);
+    const pin=at(cyl(.004,zc+.02,C.steel),xp,yp,(zc+.02)/2);pin.rotation.x=PI/2;at(box(.05,.06,.006,C.black),xp,yp,.003);
+    const arc=at(mesh(new THREE.TorusGeometry(rp,CORD,6,16,PI/2),C.hot),xp,yp,zc);arc.rotation.z=PI/2;
+    A.c1=rod();A.c2=rod();
+    // counterweight, with a moving block when the rig is 2:1
+    const wg=new THREE.Group;g.add(wg);A.wg=wg;A.rb=.02;A.wx=M.k>1?xp-rp-A.rb:xp-rp;
+    at(cyl(.022,M.len,C.hot,wg),0,-M.len/2,0);at(cyl(.005,.02,C.steel,wg),0,.008,0);
+    if(M.k>1){A.c3=rod();const b=at(new THREE.Group,0,.045,0);wg.add(b);A.block=b;const bw=cyl(A.rb-CORD,.006,C.alu,b);bw.rotation.x=PI/2;at(box(.004,A.rb-.002,.0085,C.mark,b),0,A.rb/2,0);
+      for(const s of[1,-1])at(box(.009,.055,.002,C.black,wg),0,.024,s*.0065);const ax=at(cyl(.003,.017,C.steel,wg),0,.045,0);ax.rotation.x=PI/2;const u=at(mesh(new THREE.TorusGeometry(A.rb,CORD,6,16,PI),C.hot,wg),0,.045,0);u.rotation.z=PI;
+      at(box(.03,.03,zc+.008,C.black),A.wx-A.rb,yp,(zc+.008)/2)}else A.c3=null;
+    if(S.pipe){const hp=Math.max(.2,H-.1);at(mesh(new THREE.CylinderGeometry(.0275,.0275,hp,40,1,true),C.pipe),A.wx,hp/2,zc)}
+    // wooden ledge (a 1x3 laid flat) carries the clamp bar and the strip's lower edge
+    const yLedge=yMid-STRIP/2-.014, x0=.082;A.yLedge=yLedge;
+    at(box(xEnd+.03-x0,.019,.0635,C.wood),(xEnd+.03+x0)/2,yLedge-.0095,.0318);
+    // home switch and bumper on the ledge; a tab on the clamp bar presses the button
+    const sz=zp+.015, sy=yLedge+.006;Object.assign(A,{sy,sz});
+    at(box(.019,.012,.007,C.black),.0955,sy,sz);A.btn=at(box(1,.006,.004,C.drum),0,sy,sz);
+    A.led=at(mesh(new THREE.SphereGeometry(.0016,12,8),new THREE.MeshBasicMaterial({color:0x39406a})),.0955,sy+.003,sz+.0038);
+    at(box(.013,.011,.01,C.rubber),.1005,yLedge+.0055,zp+.003);
+    // winch: one drum, set so the string is level at 5 pm, when it is shortest
+    const xw=xEnd+YD+.032+M.rw, zw=zp+M.rw;A.Ww=2*2*PI;A.fullW=A.Ww+M.L/M.rw;A.segW=Math.ceil(A.fullW/(2*PI)*32);
+    const hw=A.fullW/(2*PI)*LPITCH+.008, yw0=yMid-A.fullW/(2*PI)*LPITCH, yd=yw0-.004+hw/2;
+    const wTopY=yd+hw/2+.045, wBot=yd-hw/2-.04;Object.assign(A,{xw,zw,yw0,yd,wBot});
+    at(cyl(.004,wTopY-wBot,C.steel),xw,(wTopY+wBot)/2,zw);
+    at(box(.05,.006,zw+.018,C.black),xw,wTopY-.012,(zw+.018)/2);at(box(.05,.06,.006,C.black),xw,wTopY-.012,.003);
+    const win=at(new THREE.Group,xw,0,zw);g.add(win);A.win=win;
+    at(cyl(M.rw-LINE,hw,C.alu,win),0,yd,0);for(const q of[1,-1])at(cyl(M.rw+.006,.003,C.black,win),0,yd+q*(hw/2+.0015),0);
+    at(box(.004,.004,M.rw+.004,C.mark,win),0,yd+hw/2+.0035,-(M.rw+.004)/2);
+    A.coil=helix(A.fullW,A.Ww,yw0,M.rw,LPITCH,LINE,C.line,win,A.segW);
+    A.pull=cyl(.0008,1,C.line,g,8);A.legs=[1,-1].map(()=>cyl(.0008,1,C.line,g,8));A.knot=mesh(new THREE.SphereGeometry(.0028,16,12),C.line);
+    if(S.drive==='worm'){at(box(.055,.05,.055,C.steel),xw,wBot,zw);at(box(.055,.0423,.0423,C.black),xw+.055,wBot,zw);at(box(.055,.05,Math.max(zw-.0275,.004),C.black),xw,wBot,Math.max(zw-.0275,.004)/2)}
+    else{at(box(.0423,.048,.0423,C.black),xw,wBot-.01,zw);at(box(.0423,.048,Math.max(zw-.021,.004),C.black),xw,wBot-.01,Math.max(zw-.021,.004)/2)}
+    // clamp bar: front and back halves, a pointer to the hour marks, and a roller foot on the ledge
+    const car=new THREE.Group;g.add(car);A.car=car;const bt=yTop+.028,bb=yLedge+FOOT*2;
+    at(box(.014,bt-bb,.006,C.hot,car),-.005,(bt+bb)/2,zp+.005);at(box(.014,STRIP+.008,.004,C.black,car),-.005,yMid,zp-.004);
+    at(box(.01,.008,.016,C.hot,car),-.007,yLedge+.008,zp+.011);
+    const foot=at(new THREE.Group,-.005,yLedge+FOOT,zp+.004);car.add(foot);A.foot=foot;const fw=cyl(FOOT,.01,C.black,foot,24);fw.rotation.x=PI/2;at(box(.003,FOOT,.0105,C.mark,foot),0,FOOT/2,0);
+    for(const q of[1,-1])at(box(.008,.006,.006,C.steel,car),.004,yMid+q*YH,zp);
+    top.position.set(-.1,H+.5,za+.004);top.lookAt(-.1,0,za+.004);
+    pose();
+  }
+
+  function pose(){
+    const R=M.R(x),p=M.phi(x),{za,home,H,zc,rp,xp,yp}=A, xl=home+x, zt=za-R;
+    A.spool.rotation.y=-p; A.roll.scale.set(R,1,R);
+    const a=xl,dz=A.zp-zt,len=Math.hypot(a,dz);A.strip.scale.x=len;A.strip.position.set(a/2,A.yMid,(zt+A.zp)/2);A.strip.rotation.y=-Math.atan2(dz,a);A.edge.position.set(a/2,A.yMid+A.STRIP/2,(zt+A.zp)/2);A.edge.scale.x=len;A.edge.rotation.y=A.strip.rotation.y;
+    const q=len/FT;stripTex.repeat.x=q;stripTex.offset.x=(1-q)%1;rollTex.repeat.x=-2*PI*R/FT;rollTex.offset.x=(1-q)%1;
+    const w=A.W+p;A.helix.geometry.setDrawRange(0,Math.round(w/A.full*A.seg)*36);
+    join(A.c1,[0,A.y0+w/(2*PI)*PITCH,zc],[xp,H,zc]);
+    A.pul.rotation.z=-p*M.rd/rp;
+    const wt=M.wTop(x),b=M.k>1?wt+.045:wt+.015;A.wg.position.set(A.wx,wt,zc);
+    join(A.c2,[xp-rp,yp,zc],[xp-rp,b,zc]);if(A.c3){join(A.c3,[A.wx-A.rb,b,zc],[A.wx-A.rb,yp,zc]);A.block.rotation.z=p*M.rd/2/A.rb}
+    const face=Math.min(.1135,xl-.012),on=x<=-HOME;A.btn.position.x=(.1045+face)/2;A.btn.scale.x=face-.1045;A.led.material.color.setHex(on?0x7dff9a:0x39406a);
+    A.car.position.x=xl;A.foot.rotation.z=-x/FOOT;
+    const pw=x/M.rw,ww=A.Ww+pw;A.win.rotation.y=-pw;
+    A.coil.geometry.setDrawRange(0,Math.round(ww/A.fullW*A.segW)*36);
+    const kx=xl+.006+YD,ye=A.yw0+ww/(2*PI)*LPITCH,ky=A.yMid+(ye-A.yMid)*YD/(A.xw-xl);   // knot sits on the line of pull
+    A.knot.position.set(kx,ky,A.zp);join(A.pull,[kx,ky,A.zp],[A.xw,ye,A.zp]);
+    A.legs.forEach((l,i)=>join(l,[xl+.006,A.yMid+(i?-YH:YH),A.zp],[kx,ky,A.zp]));
+  }
+
+  /* ---------- cameras ---------- */
+  const VIEWS={spool:['Spool and weight',()=>cam.aspect<.95?[[-.08,A.H-.5,.05],[-.33,1.25,1],1.3,1.9]:[[-.2,A.H-.7,.05],[-.33,1.25,1],.95,1.7]],close:['Spool close-up',()=>[[-.14,A.H-.11,.07],[-.45,.5,1],.62,.58]],
+    follow:['Follow the clamp',()=>[[A.home+x+.04,A.yMid+.03,.05],[.35,.15,1],.9,.6]],home:['Home switch',()=>[[.122,A.yLedge+.018,A.sz],[.3,.5,1],.15,.11]],winch:['Winch close-up',()=>[[A.xw+.03,A.yMid-.03,.05],[-.35,.35,1],.6,.5]],whole:['Whole clock',()=>[[(A.xEnd-.3)/2,A.H*.55,0],[-.12,.12,1],A.xEnd+1.7,A.H+.5]]};
+  $('views').innerHTML=Object.entries(VIEWS).map(([k,[n]])=>`<button data-v="${k}">${n}</button>`).join('');
+  let fly=null;
+  function view(k,snap){S.view=k;seen=x;for(const b of $('views').children)b.setAttribute('aria-pressed',b.dataset.v===k);
+    const [t,dir,w,h]=VIEWS[k][1](),T=new THREE.Vector3(...t),tan=Math.tan(cam.fov*PI/360),D=Math.max(h/2/tan,w/2/(tan*cam.aspect));
+    const pos=new THREE.Vector3(...dir).normalize().multiplyScalar(D).add(T);
+    if(snap||matchMedia('(prefers-reduced-motion:reduce)').matches){cam.position.copy(pos);orbit.target.copy(T);fly=null}else fly={p:cam.position.clone(),t:orbit.target.clone(),P:pos,T,s:0}}
+  $('views').onclick=e=>{const k=e.target.dataset.v;if(k){view(k);save()}};
+  orbit.addEventListener('start',()=>fly=null);
+
+  /* ---------- labels ---------- */
+  const LABELS=[['Paper roll',()=>[0,A.yMid,A.za+M.R(x)]],['Stepped cord drum',()=>[0,A.H+A.dl/2+.03,A.za]],['Redirect pulley',()=>[A.xp-.02,A.yp+.03,A.zc]],['Counterweight',()=>[A.wx+.03,M.wTop(x)-M.len/2,A.zc]],['Moving pulley',()=>M.k>1?[A.wx+.03,M.wTop(x)+.045,A.zc]:[0,0,99]],['Fixed string end',()=>M.k>1?[A.wx-A.rb-.02,A.yp+.01,A.zc]:[0,0,99]],['Clamp bar',()=>[A.home+x,A.yMid-.04,A.zp]],['Winch drum',()=>[A.xw+M.rw,A.yd+.01,A.zw]],['Winch motor',()=>[A.xw+(S.drive==='worm'?.085:.025),A.wBot,A.zw]],['Y',()=>[A.home+x+YD*.6,A.yMid+YH*.7,A.zp]],['Pull string',()=>x<M.L-.35?[(A.home+x+A.xw)/2,A.yMid+.005,A.zp]:[0,0,99]],['Home switch',()=>[.0955,A.sy-.004,A.sz+.004]],['Bumper',()=>S.view==='home'?[.1005,A.yLedge+.014,A.zp+.003]:[0,0,99]],['Wooden ledge',()=>[A.home+.25,A.yLedge-.015,.064]]]
+    .map(([n,f])=>{const e=document.createElement('div');e.className='lab';e.textContent=n;stage.append(e);return{e,f,w:e.offsetWidth}});
+  const pv=new THREE.Vector3;
+  function labels(){const used=[];for(const l of LABELS){pv.set(...l.f()).project(cam);const ok=S.labels&&pv.z<1&&Math.abs(pv.x)<1&&Math.abs(pv.y)<1;
+      let X=(pv.x+1)/2*vw+8,Y=(1-pv.y)/2*vh-11;X=clamp(X,4,vw-l.w-4);
+      const inInset=X+l.w>vw-iw-14&&Y>vh-ih-50, inHead=X<$('head').offsetWidth+24&&Y<$('head').offsetHeight+18;
+      const clash=used.some(u=>X<u[0]+u[2]&&u[0]<X+l.w&&Math.abs(Y-u[1])<24);
+      const on=ok&&!clash&&!inInset&&!inHead;l.e.style.visibility=on?'':'hidden';if(on){l.e.style.transform=`translate(${X}px,${Y}px)`;used.push([X,Y,l.w])}}}
+
+  let vw=1,vh=1,iw=1,ih=1,first=true;
+  const size=()=>{vw=stage.clientWidth||1;vh=stage.clientHeight||1;gl.setSize(vw,vh);cam.aspect=vw/vh;cam.updateProjectionMatrix();
+    iw=Math.round(clamp(vw*.4,170,380));ih=Math.round(iw*.46);const hw=.3,hh=hw*ih/iw;Object.assign(top,{left:-hw,right:hw,top:hh,bottom:-hh});top.updateProjectionMatrix();
+    $('cap').style.width=iw+'px';$('cap').style.bottom=(12+ih)+'px';if(g)view(S.view,true)};
+
+  /* ---------- time ---------- */
+  function step(dt){
+    const was=x;
+    if(mode==='clock'&&S.play){S.min+=dt*S.speed/60;if(S.min>=600){S.min=600;x=M.L;if(S.speed==='1')S.play=false;else{home();S.min=0}}if(mode==='clock')x=S.min/600*M.L}
+    else if(homing()&&S.play){
+      const goal=S.min/600*M.L;
+      if(mode==='rewind'){x=Math.max(-HOME,x-(x>.03?M.L/5:.012)*dt);if(x<=-HOME){mode='press';wait=1}}
+      else if(mode==='press'){wait-=dt;if(wait<=0)mode='back'}
+      else if(mode==='back'){x+=.0015*dt;if(x>-HOME+.001){known=true;mode='go'}}      // switch has released: this is zero
+      else{x=Math.min(goal,x+(x<.01?.004:M.L/5)*dt);if(x>=goal)mode='clock'}}
+    else if(mode==='free'){const n=8,h=dt/n;for(let i=0;i<n;i++){const P=M.pull(x);
+        if(v===0&&P<=FRICTION){mode='down';hit=0;break}
+        const e=1e-4,dM=M.slack(x-e)===M.slack(x+e)?(M.mass(x+e)-M.mass(x-e))/2/e:0;   // inertia grows as the roll thins
+        const f=-P+(v<=0?FRICTION:-FRICTION)-dM*v*v/2,o=v;v+=f/M.mass(x)*h;if(o<0&&v>0){v=0;mode='down';break}
+        x+=v*h;if(x<=STOP){x=STOP;hit=-v;v=0;mode='down';break}}}
+    return (x-was)/dt}
+
+  function readout(vel){
+    const mm=mode==='clock'?S.min:clamp(x/M.L*600,0,600),t=Math.floor(mm+1e-6),h=Math.floor(t/60)+7;
+    $('clock').textContent=`${(h-1)%12+1}:${String(t%60).padStart(2,'0')} ${h<12?'am':'pm'}`;
+    if(document.activeElement!==$('time')||S.play||mode!=='clock')$('time').value=mm;
+    $('play').textContent=loose()?'Re-engage':S.play?'Pause':'Play';
+    $('free').textContent=loose()?'Re-engage the winch':'Release the winch';
+    const sl=M.slack(x);
+    $('state').textContent=mode==='free'?`Winch released, rewinding at ${Math.abs(v).toFixed(1)} m/s`:mode==='down'?(hit?`Hit the bumper at ${hit.toFixed(1)} m/s`:x<.001?'Resting near the bumper':sl?'Stopped: the weight is on the floor':'Stopped: friction beats the weight'):homing()?(S.play?{rewind:'Homing: letting string out until the switch is pressed',press:'Switch pressed: motor stopped',back:'Pulling back slowly until the switch releases',go:'Zero found: moving to the '+(S.min?'current time':'7:00 mark')}[mode]:'Homing paused'):sl?'Weight is on the floor, cord is slack':S.play?'':'Paused';
+    $('dir').textContent=vel>1e-7?'Clockwise, weight rising':vel<-1e-7?'Counter-clockwise, weight falling':'Stopped';
+    const P=M.pull(x);
+    const rows=[['Paper pulled out',Math.max(0,x/FT).toFixed(2)+' ft'],['Clamp position',(x*1000).toFixed(1)+' mm'],['Roll diameter',(2*M.R(x)/IN).toFixed(3)+'″'],['Spool turns since 7 am',(M.phi(x)/2/PI).toFixed(2)],['Winch turns since 7 am',(x/M.rw/2/PI).toFixed(2)],['Home switch',x<=-HOME?'Pressed':'Released'],['Motor knows position',known?'Yes':'No'],['Weight above floor',ftin(M.wTop(x)-M.len)],['Paper tension, at rest',lbf(P)]];
+    const html=rows.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('');if(html!==readout.h)$('read').innerHTML=readout.h=html}
+
+  let last=performance.now(), seen=x;   // seen: where the clamp was when the camera last followed it
+  function frame(now){
+    requestAnimationFrame(frame);const real=(now-last)/1000,dt=clamp(real,.001,.05);last=now;
+    const vel=step(dt),ox=seen;seen=x;pose();readout(vel);
+    if(fly){fly.s=Math.min(1,fly.s+real/.9);const e=fly.s*fly.s*(3-2*fly.s);cam.position.lerpVectors(fly.p,fly.P,e);orbit.target.lerpVectors(fly.t,fly.T,e);if(S.view==='follow'){const q=x-ox;fly.P.x+=q;fly.T.x+=q}if(fly.s===1)fly=null}
+    else if(S.view==='follow'){const q=x-ox;cam.position.x+=q;orbit.target.x+=q}
+    orbit.update();cam.position.z=Math.max(cam.position.z,.15);cam.position.y=Math.max(cam.position.y,.05);cam.updateMatrixWorld();
+    const T=orbit.target;sun.target.position.set(T.x,T.y,0);sun.position.set(T.x-1.3,T.y+2,2.6);
+    gl.setScissorTest(false);gl.setViewport(0,0,vw,vh);scene.background=bgMain;gl.clear();gl.render(scene,cam);
+    const X=vw-iw-12;gl.setScissorTest(true);gl.setScissor(X,12,iw,ih);gl.setViewport(X,12,iw,ih);scene.background=bgInset;gl.clear();gl.shadowMap.autoUpdate=false;gl.render(scene,top);gl.shadowMap.autoUpdate=true;
+    labels()}
+
+  show();build();checks();size();const sizeWatch=new ResizeObserver(size);sizeWatch.observe(stage);
+  window.sim={get x(){return x},get mode(){return mode},get hit(){return hit},S,M:()=>M};
+  requestAnimationFrame(frame);setInterval(save,5000);
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
