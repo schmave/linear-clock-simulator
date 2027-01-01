@@ -177,7 +177,7 @@ function start(saved){
   const dark=matchMedia('(prefers-color-scheme:dark)'), night=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':dark.matches};
   const C={wall:mat(0x2447c9,.95),floor:mat(0xc9cfe6,.9),steel:mat(0xb9c0cc,.35,.45),alu:mat(0xdfe3ea,.45,.25),black:mat(0x1b2033,.6),core:mat(0xc8a06a,.8),
     flange:mat(0xffffff,.2,0,{transparent:true,opacity:.34,side:THREE.DoubleSide,depthWrite:false}),pipe:mat(0xffffff,.3,0,{transparent:true,opacity:.22,side:THREE.DoubleSide,depthWrite:false}),
-    hot:mat(0xff6a2b,.55),rubber:mat(0x8a2f4f,.9),line:mat(0xffd84a,.5),wood:mat(0xb9814a,.8),edge:new THREE.MeshBasicMaterial({color:0xffffff}),drum:mat(0xf4f5fa,.5),mark:mat(0xff6a2b,.6)};
+    hot:mat(0xff6a2b,.55),rubber:mat(0x8a2f4f,.9),line:mat(0xffd84a,.5),wood:mat(0xb9814a,.8),ply:mat(0xd8b483,.85),case:mat(0x0f6b6b,.6),wire:mat(0x8affc9,.5),strip:mat(0x141f5c,.8),edge:new THREE.MeshBasicMaterial({color:0xffffff}),drum:mat(0xf4f5fa,.5),mark:mat(0xff6a2b,.6)};
   let bgMain;const bgInset=lin(0x2b3a86);
   const theme=()=>{const n=night();C.wall.color.copy(lin(n?0x1b2f86:0x2f55e0));C.floor.color.copy(lin(n?0x6a75a8:0xc9cfe6));bgMain=lin(n?0x14235f:0x2447c9)};
   theme();const themeWatch=new MutationObserver(theme);themeWatch.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});dark.addEventListener?.('change',theme);
@@ -205,21 +205,29 @@ function start(saved){
   function build(){
     if(g){scene.remove(g);g.traverse(o=>{o.geometry?.dispose();if(o.material&&!Array.isArray(o.material)&&!keep.has(o.material)){o.material.map?.dispose();o.material.dispose()}})}
     g=new THREE.Group;scene.add(g);
-    const STRIP=12*IN, FL=3*IN, za=FL+.014, home=.13, dl=(M.turns+4)*PITCH+.006, H=M.H;
+    const STRIP=12*IN, FL=3*IN, BT=.018, za=BT+FL+.014, home=.13, dl=(M.turns+4)*PITCH+.006, H=M.H;
     const yBr=H-dl/2-.022, yFl=yBr-.03, yMid=yFl-.006-STRIP/2, yTop=yMid+STRIP/2, zp=za-M.R0-.002, xEnd=home+M.L;
     A={za,home,H,dl,yMid,yTop,zp,xEnd,STRIP,yFl};
     // room
     const wallW=M.L+6;at(box(wallW,5,.05,C.wall),M.L/2,2.5,-.025);only(at(box(wallW,.05,5,C.floor),M.L/2,-.025,2.5),1);
     only(at(box(wallW,.1,.014,C.floor),M.L/2,.05,.007),1);
     only(at(box(wallW,.05,.05,C.wall),M.L/2,H-1,-.025),2);
-    // hour numerals on the wall, with the tick under each
-    for(let h=0;h<=10;h++){const X=home+M.L*h/10,s=Math.min(.13,M.L/14);
+    // number strip: a 1x6 board whose face is level with the paper, just above the clamp bar's tip
+    const SB=yTop+.03, SH=5.5*IN, sx0=home-.035, sx1=xEnd+.035;Object.assign(A,{SB,SH});
+    only(at(box(sx1-sx0,SH,.019,C.strip),(sx0+sx1)/2,SB+SH/2,zp-.0095),1);
+    const back=zp-.019;for(let i=0,n=Math.ceil(M.L/.8);i<=n;i++)only(at(box(.04,.09,back,C.black),sx0+.05+(sx1-sx0-.1)*i/n,SB+SH/2,back/2),1);
+    const paint=(w,h,X,y,m)=>{const o=only(at(mesh(new THREE.PlaneGeometry(w,h),m),X,y,zp+.001),1);o.castShadow=o.receiveShadow=false};
+    const mark=(X,w,len)=>paint(w,len,X,SB+len/2,new THREE.MeshBasicMaterial({color:0xffffff}));
+    for(let h=0;h<=10;h++){const X=home-.005+M.L*h/10,s=Math.min(.13,M.L/14);   // -.005: centre of the clamp bar
       const t=canvas(256,256,(q)=>{q.fillStyle='#fff';q.font='600 190px Archivo,Helvetica,Arial,sans-serif';q.textAlign='center';q.textBaseline='middle';q.fillText(String((h+6)%12+1),128,136)});
-      const n=at(mesh(new THREE.PlaneGeometry(s,s),new THREE.MeshBasicMaterial({map:t,transparent:true})),X,yTop+.075+s/2,.002);n.castShadow=false;
-      const k=at(mesh(new THREE.PlaneGeometry(.005,.035),new THREE.MeshBasicMaterial({color:0xffffff})),X,yTop+.05,.002);k.castShadow=false}
+      paint(s,s,X,SB+.087,new THREE.MeshBasicMaterial({map:t,transparent:true}));
+      mark(X,.005,.035);if(h<10){mark(X+M.L/40,.004,.014);mark(X+M.L/20,.004,.023)}}   // hour, :15, :30
     // axle, brackets, bearings
     const axTop=H+dl/2+.03, axBot=yMid-STRIP/2-.06;at(cyl(.25*IN,axTop-axBot,C.steel),0,(axTop+axBot)/2,za);
-    for(const y of[yBr,axBot+.015]){only(at(box(.05,.008,za+.02,C.black),0,y,(za+.02)/2),1);at(box(.05,.07,.006,C.black),0,y,.003);at(cyl(.011,.012,C.steel),0,y+.004,za)}
+    // one 3/4 in plywood board carries the spool brackets, cord drum, pulley, fixed string end and hanging weight
+    const bx0=-.4,bx1=.07,by1=H+.05,by0=Math.max(.03,Math.min(M.clear-.05,axBot-.03));A.board={w:bx1-bx0,h:by1-by0,x:bx0,y:by0};
+    at(box(bx1-bx0,by1-by0,BT,C.ply),(bx0+bx1)/2,(by0+by1)/2,BT/2);
+    for(const y of[yBr,axBot+.015]){only(at(box(.05,.008,za+.02,C.black),0,y,(za+.02)/2),1);at(box(.05,.07,.006,C.black),0,y,BT+.003);at(cyl(.011,.012,C.steel),0,y+.004,za)}
     // spool (turns with the axle)
     const spool=at(new THREE.Group,0,0,za);g.add(spool);A.spool=spool;
     at(cyl(M.R0,STRIP+.004,C.core,spool),0,yMid,0);
@@ -241,7 +249,7 @@ function start(saved){
     const pul=at(new THREE.Group,xp,yp,zc);g.add(pul);A.pul=pul;
     const wheel=cyl(rp-CORD,.008,C.alu,pul);wheel.rotation.x=PI/2;for(const s of[1,-1]){const r=at(cyl(rp+.004,.002,C.alu,pul),0,0,s*.005);r.rotation.x=PI/2}
     at(box(.005,rp,.0135,C.mark,pul),0,rp/2,0);
-    const pin=at(cyl(.004,zc+.02,C.steel),xp,yp,(zc+.02)/2);pin.rotation.x=PI/2;at(box(.05,.06,.006,C.black),xp,yp,.003);
+    const pin=at(cyl(.004,zc+.02,C.steel),xp,yp,(zc+.02)/2);pin.rotation.x=PI/2;at(box(.05,.06,.006,C.black),xp,yp,BT+.003);
     const arc=at(mesh(new THREE.TorusGeometry(rp,CORD,6,16,PI/2),C.hot),xp,yp,zc);arc.rotation.z=PI/2;
     A.c1=rod();A.c2=rod();
     // counterweight, with a moving block when the rig is 2:1
@@ -251,9 +259,9 @@ function start(saved){
       for(const s of[1,-1])at(box(.009,.055,.002,C.black,wg),0,.024,s*.0065);const ax=at(cyl(.003,.017,C.steel,wg),0,.045,0);ax.rotation.x=PI/2;const u=at(mesh(new THREE.TorusGeometry(A.rb,CORD,6,16,PI),C.hot,wg),0,.045,0);u.rotation.z=PI;
       at(box(.03,.03,zc+.008,C.black),A.wx-A.rb,yp,(zc+.008)/2)}else A.c3=null;
     if(S.pipe){const hp=Math.max(.2,H-.1);at(mesh(new THREE.CylinderGeometry(.0275,.0275,hp,40,1,true),C.pipe),A.wx,hp/2,zc)}
-    // wooden ledge (a 1x3 laid flat) carries the clamp bar and the strip's lower edge
+    // wooden ledge (a 1x4 laid flat) carries the clamp bar and the strip's lower edge
     const yLedge=yMid-STRIP/2-.014, x0=.082;A.yLedge=yLedge;
-    at(box(xEnd+.03-x0,.019,.0635,C.wood),(xEnd+.03+x0)/2,yLedge-.0095,.0318);
+    at(box(xEnd+.03-x0,.019,.0889,C.wood),(xEnd+.03+x0)/2,yLedge-.0095,.0445);
     // home switch and bumper on the ledge; a tab on the clamp bar presses the button
     const sz=zp+.015, sy=yLedge+.006;Object.assign(A,{sy,sz});
     at(box(.019,.012,.007,C.black),.0955,sy,sz);A.btn=at(box(1,.006,.004,C.drum),0,sy,sz);
@@ -272,6 +280,13 @@ function start(saved){
     A.pull=cyl(.0008,1,C.line,g,8);A.legs=[1,-1].map(()=>cyl(.0008,1,C.line,g,8));A.knot=mesh(new THREE.SphereGeometry(.0028,16,12),C.line);
     if(S.drive==='worm'){at(box(.055,.05,.055,C.steel),xw,wBot,zw);at(box(.055,.0423,.0423,C.black),xw+.055,wBot,zw);at(box(.055,.05,Math.max(zw-.0275,.004),C.black),xw,wBot,Math.max(zw-.0275,.004)/2)}
     else{at(box(.0423,.048,.0423,C.black),xw,wBot-.01,zw);at(box(.0423,.048,Math.max(zw-.021,.004),C.black),xw,wBot-.01,Math.max(zw-.021,.004)/2)}
+    // ESP32 and driver box below the winch motor; the switch's two wires run under the ledge
+    const ex=xw,ey=yLedge-.02,yw=yLedge-.0215;Object.assign(A,{ex,ey,yw});
+    at(box(.1,.07,.035,C.case),ex,ey,.0175);at(box(.03,.018,.001,C.drum),ex-.025,ey+.012,.0355);
+    const run=(pts,t,m)=>{for(let i=1;i<pts.length;i++)join(cyl(t,1,m,g,8),pts[i-1],pts[i])};
+    run([[.0865,sy,sz],[.079,sy,sz],[.079,yw,sz],[.079,yw,.006],[ex-.07,yw,.006],[ex-.07,ey-.015,.006],[ex-.05,ey-.015,.006]],.0015,C.wire);
+    run([[ex+.03,wBot-.03,zw],[ex+.03,ey+.05,.012],[ex+.03,ey+.035,.012]],.0025,C.black);
+    run([[ex+.02,ey-.035,.012],[ex+.02,.1,.012]],.0025,C.black);
     // clamp bar: front and back halves, a pointer to the hour marks, and a roller foot on the ledge
     const car=new THREE.Group;g.add(car);A.car=car;const bt=yTop+.028,bb=yLedge+FOOT*2;
     at(box(.014,bt-bb,.006,C.hot,car),-.005,(bt+bb)/2,zp+.005);at(box(.014,STRIP+.008,.004,C.black,car),-.005,yMid,zp-.004);
@@ -314,7 +329,7 @@ function start(saved){
   orbit.addEventListener('start',()=>fly=null);
 
   /* ---------- labels ---------- */
-  const LABELS=[['Paper roll',()=>[0,A.yMid,A.za+M.R(x)]],['Stepped cord drum',()=>[0,A.H+A.dl/2+.03,A.za]],['Redirect pulley',()=>[A.xp-.02,A.yp+.03,A.zc]],['Counterweight',()=>[A.wx+.03,M.wTop(x)-M.len/2,A.zc]],['Moving pulley',()=>M.k>1?[A.wx+.03,M.wTop(x)+.045,A.zc]:[0,0,99]],['Fixed string end',()=>M.k>1?[A.wx-A.rb-.02,A.yp+.01,A.zc]:[0,0,99]],['Clamp bar',()=>[A.home+x,A.yMid-.04,A.zp]],['Winch drum',()=>[A.xw+M.rw,A.yd+.01,A.zw]],['Winch motor',()=>[A.xw+(S.drive==='worm'?.085:.025),A.wBot,A.zw]],['Y',()=>[A.home+x+YD*.6,A.yMid+YH*.7,A.zp]],['Pull string',()=>x<M.L-.35?[(A.home+x+A.xw)/2,A.yMid+.005,A.zp]:[0,0,99]],['Home switch',()=>[.0955,A.sy-.004,A.sz+.004]],['Bumper',()=>S.view==='home'?[.1005,A.yLedge+.014,A.zp+.003]:[0,0,99]],['Wooden ledge',()=>[A.home+.25,A.yLedge-.015,.064]]]
+  const LABELS=[['Paper roll',()=>[0,A.yMid,A.za+M.R(x)]],['Stepped cord drum',()=>[0,A.H+A.dl/2+.03,A.za]],['Redirect pulley',()=>[A.xp-.02,A.yp+.03,A.zc]],['Counterweight',()=>[A.wx+.03,M.wTop(x)-M.len/2,A.zc]],['Moving pulley',()=>M.k>1?[A.wx+.03,M.wTop(x)+.045,A.zc]:[0,0,99]],['Fixed string end',()=>M.k>1?[A.wx-A.rb-.02,A.yp+.01,A.zc]:[0,0,99]],['Clamp bar',()=>[A.home+x,A.yMid-.04,A.zp]],['Winch drum',()=>[A.xw+M.rw,A.yd+.01,A.zw]],['Winch motor',()=>[A.xw+(S.drive==='worm'?.085:.025),A.wBot,A.zw]],['Y',()=>[A.home+x+YD*.6,A.yMid+YH*.7,A.zp]],['Pull string',()=>x<M.L-.35?[(A.home+x+A.xw)/2,A.yMid+.005,A.zp]:[0,0,99]],['Home switch',()=>[.0955,A.sy-.004,A.sz+.004]],['Bumper',()=>S.view==='home'?[.1005,A.yLedge+.014,A.zp+.003]:[0,0,99]],['Number strip',()=>[A.home+M.L*.35,A.SB+A.SH+.012,A.zp]],['ESP32 and driver',()=>[A.ex+.05,A.ey,.035]],['Switch wire',()=>S.view==='whole'?[0,0,99]:[A.home+(S.view==='winch'?M.L-.02:.06),A.yw-.012,.01]],['Backboard',()=>[A.board.x+.01,A.board.y+.04,.018]],['Wooden ledge',()=>[A.home+.25,A.yLedge-.015,.089]]]
     .map(([n,f])=>{const e=document.createElement('div');e.className='lab';e.textContent=n;stage.append(e);return{e,f,w:e.offsetWidth}});
   const pv=new THREE.Vector3;
   function labels(){const used=[];for(const l of LABELS){pv.set(...l.f()).project(cam);const ok=S.labels&&pv.z<1&&Math.abs(pv.x)<1&&Math.abs(pv.y)<1;
@@ -371,7 +386,7 @@ function start(saved){
     labels()}
 
   show();build();checks();size();const sizeWatch=new ResizeObserver(size);sizeWatch.observe(stage);
-  window.sim={get x(){return x},get mode(){return mode},get hit(){return hit},S,M:()=>M};
+  window.sim={get A(){return A},get x(){return x},get mode(){return mode},get hit(){return hit},S,M:()=>M};
   requestAnimationFrame(frame);setInterval(save,5000);
 }
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
