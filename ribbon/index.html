@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ribbon loop clock</title>
-<meta name="description" content="Interactive 3D simulation of a wall clock made from a two-color ribbon loop. A motor turns the loop around two rollers, and the line between the colors marks the time from 7 am to 5 pm.">
+<meta name="description" content="Interactive 3D simulation of a wall clock made from a two-color ribbon loop. A motor turns the loop around two rollers, and a green band grows across the white ribbon to mark the time from 7:30 am to 4:30 pm.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;650&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0d1434);--ink:light-dark(#10183c,#eef1ff);--soft:light-dark(#4b5478,#aeb8e4);--line:light-dark(#d5d9ea,#2b3770);--field:light-dark(#eceffa,#1a2454);--blue:light-dark(#2447c9,#9db2ff);--on:light-dark(#fff,#0d1434);--hot:light-dark(#b93408,#ff9a6b)}
@@ -56,7 +56,7 @@ dt{color:var(--soft)}dd{margin:0;font-weight:650;text-align:right;font-variant-n
   </div>
   <div id="bar">
     <button id="play">Pause</button>
-    <input id="time" type="range" min="0" max="600" step="0.1" aria-label="Time of day, 7 am to 5 pm">
+    <input id="time" type="range" min="0" max="540" step="0.1" aria-label="Time of day, 7:30 am to 4:30 pm">
     <select id="speed" aria-label="Simulation speed"><option value="1">Real time</option><option value="60">60× speed</option><option value="600">600× speed</option><option value="2400">2400× speed</option></select>
     <button id="now">Go to now</button>
   </div>
@@ -65,21 +65,21 @@ dt{color:var(--soft)}dd{margin:0;font-weight:650;text-align:right;font-variant-n
   <h2>View</h2>
   <div class="views" id="views"></div>
   <label class="tick"><input type="checkbox" id="labels"> Part labels</label>
-  <label class="tick"><input type="checkbox" id="see"> See through the ribbon and board</label>
+  <label class="tick"><input type="checkbox" id="see"> See through the ribbon, board and cover</label>
   <h2>Right now</h2>
   <dl id="read"></dl>
   <h2>Does it work?</h2>
   <ul id="checks"></ul>
   <h2>Seam sensor</h2>
-  <p class="note" style="margin-top:0">A color sensor behind the ribbon at 5:00 sees the color change. After a power cut, the motor runs forward until a seam reaches the sensor, then backs up to the time.</p>
+  <p class="note" style="margin-top:0">A color sensor behind the ribbon at 4:30 sees the color change. After a power cut, the motor runs forward until a seam reaches the sensor, then backs up to the time.</p>
   <button id="cut">Restore power and find the seam</button>
   <h2>Ribbon length correction</h2>
-  <p class="note" style="margin-top:0">The motor counts its steps between seams to measure each color, then uses those lengths to set 7:00. Set a difference under Build to see it work.</p>
+  <p class="note" style="margin-top:0">The motor counts its steps between seams to measure each color, then uses the background color's length to set 7:30. Set a difference under Build to see it work.</p>
   <label class="tick"><input type="checkbox" id="fix"> Correct for unequal colors</label>
   <button id="learn" style="width:100%">Measure both colors now</button>
   <h2>Build</h2>
   <div id="form"></div>
-  <div class="two"><label for="ca">First color<input type="color" id="ca"></label><label for="cb">Second color<input type="color" id="cb"></label></div>
+  <div class="two"><label for="ca">Time color<input type="color" id="ca"></label><label for="cb">Background color<input type="color" id="cb"></label></div>
   <label class="tick"><input type="checkbox" id="lip"> Support lip under the ribbon</label>
   <button id="reset">Reset build</button>
   <p class="note">Assumes ribbon weighing 250 g/m², 0.5 lb of total drag and a ribbon-to-roller friction of 0.3. Sag treats the ribbon as a hanging string, so a real one should sag less.</p>
@@ -90,9 +90,10 @@ dt{color:var(--soft)}dd{margin:0;font-weight:650;text-align:right;font-variant-n
 <script>
 {
 const $=i=>document.getElementById(i), IN=.0254, FT=.3048, LBF=4.44822, G=9.80665, PI=Math.PI, clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-const MARGIN=.14;                                   // roller centre to the 7:00 and 5:00 marks
-const BUILD={span:10,width:3,roller:2,tension:5,ca:'#ff6a2b',cb:'#f7f3e6',lip:true,diff:0,fix:true};
-const FIELDS=[['span','Span',5,20,1,v=>v+' ft'],['width','Ribbon width',1.5,4,.5,v=>v+'″'],['roller','Roller diameter',1.5,4,.25,v=>v+'″'],['tension','Ribbon tension',1,12,1,v=>v+' lb'],['diff','First color longer by',-1,1,.25,v=>v+'″']];
+const START=7.5*60, DAY=9*60;                       // 7:30 am to 4:30 pm, in minutes
+const MARGIN=.14;                                   // roller centre to the 7:30 and 4:30 marks
+const BUILD={span:10,width:3,roller:2,tension:5,ca:'#1f9d4d',cb:'#ffffff',lip:true,diff:0,fix:true};
+const FIELDS=[['span','Span',5,20,1,v=>v+' ft'],['width','Ribbon width',1.5,4,.5,v=>v+'″'],['roller','Roller diameter',1.5,4,.25,v=>v+'″'],['tension','Ribbon tension',1,12,1,v=>v+' lb'],['diff','Background longer by',-1,1,.25,v=>v+'″']];
 
 /* ---------- mechanics: s runs along the loop, 0 at the front of the left roller, increasing to the right ---------- */
 function mech(b){
@@ -100,21 +101,22 @@ function mech(b){
   const sag=.25*w*C*G*C/(8*T), grip=Math.exp(.3*PI);
   return {L,D,R,w,C,loop,half,T,sag,nudge:half-L,slip:2*T*(grip-1)/(grip+1),torque:.5*LBF*R*100};
 }
-let S={min:330,day:0,play:!matchMedia('(prefers-reduced-motion:reduce)').matches,speed:'600',labels:true,see:false,view:'whole',...BUILD};
+let S={min:300,day:0,play:!matchMedia('(prefers-reduced-motion:reduce)').matches,speed:'600',labels:true,see:false,view:'whole',...BUILD};
 try{const k=JSON.parse(localStorage.getItem('ribbon-clock')||'{}');for(const q in S)if(typeof k[q]===typeof S[q])S[q]=k[q]}catch(e){}
+if(S.ca==='#ff6a2b')S.ca=BUILD.ca;if(S.cb==='#f7f3e6')S.cb=BUILD.cb;S.day=0;S.min=clamp(S.min,0,DAY);      // replace the old default colors; day 0: time color growing, 1: background passing overnight
 const save=()=>{try{localStorage.setItem('ribbon-clock',JSON.stringify(S))}catch(e){}};
-let M=mech(S), x=S.min/600*M.L, mode='clock', known=true, wait=0, base=0;      // clock | reach, five (seam at sensor), nudge (other seam to 7:00) | find, seen, go (after a power cut) | learn
+let M=mech(S), x=S.min/DAY*M.L, mode='clock', known=true, wait=0, base=0;      // clock | reach, five (seam at sensor), nudge (other seam to 7:30) | find, seen, go (after a power cut) | learn
 /* x is where the growing edge really is; the clock only knows motor steps and what the sensor saw.
    len: true length of a color. est: the length the clock believes. The loop is drawn at a fixed size, so the difference is split between the halves. */
-const len=d=>M.half+(d?-.5:.5)*S.diff*IN, est=d=>S.fix&&meas[d]!==null?meas[d]:len(1);
+const len=d=>M.half+(d?.5:-.5)*S.diff*IN, est=d=>S.fix&&meas[d]!==null?meas[d]:len(0);
 let meas=[null,null], lastSeam=false, passed=false, err=0;              // lastSeam: steps have been counted without a break since a seam
-const startErr=()=>err=est(1-S.day)-len(1-S.day), forget=()=>{meas=[null,null];lastSeam=passed=false;startErr()};forget();x+=err;
+const startErr=()=>err=est(1)-len(1), forget=()=>{meas=[null,null];lastSeam=passed=false;startErr()};forget();x+=err;
 const sense=()=>{if(!passed&&x>=M.L){passed=true;if(lastSeam)meas[1-S.day]=len(1-S.day);lastSeam=true}};
 
 /* ---------- controls ---------- */
 $('form').innerHTML=FIELDS.map(([i,n,a,b,s])=>`<label for="${i}">${n}<output id="${i}-o"></output><input type="range" id="${i}" min="${a}" max="${b}" step="${s}"></label>`).join('');
 const show=()=>{for(const [i,,,,,f] of FIELDS){$(i).value=S[i];$(i+'-o').textContent=f(S[i])}for(const i of['ca','cb','speed'])$(i).value=S[i];$('lip').checked=S.lip;$('labels').checked=S.labels;$('see').checked=S.see;$('fix').checked=S.fix};
-const settle=()=>{mode='clock';known=true;x=S.min/600*M.L+err};
+const settle=()=>{if(S.day){S.day=0;lastSeam=passed=false}mode='clock';known=true;x=S.min/DAY*M.L+err};
 let kept=M.half+'|'+S.diff;
 const change=()=>{M=mech(S);const k=M.half+'|'+S.diff;if(k!==kept){kept=k;forget()}settle();show();build();checks();save()};
 for(const [i] of FIELDS)$(i).oninput=e=>{S[i]=+e.target.value;change()};
@@ -128,7 +130,7 @@ $('see').onchange=e=>{S.see=e.target.checked;seeThrough();save()};
 $('speed').onchange=e=>{S.speed=e.target.value;save()};
 $('play').onclick=()=>{S.play=!S.play;save()};
 $('time').oninput=e=>{S.min=+e.target.value;S.play=false;settle();save()};
-$('now').onclick=()=>{const d=new Date;S.min=clamp((d.getHours()-7)*60+d.getMinutes()+d.getSeconds()/60,0,600);S.speed='1';S.play=S.min<600;settle();show();save()};
+$('now').onclick=()=>{const d=new Date;S.min=clamp(d.getHours()*60+d.getMinutes()+d.getSeconds()/60-START,0,DAY);S.speed='1';S.play=S.min<DAY;settle();show();save()};
 $('cut').onclick=()=>{if(mode==='nudge'){S.min=0}mode='find';known=lastSeam=false;passed=x>M.L+1e-9;S.play=true;view('motor')};
 
 const inch=m=>(m/IN).toFixed(1)+' in', ftin=m=>{const i=Math.round(m/IN);return Math.floor(i/12)+' ft '+i%12+' in'};
@@ -139,8 +141,8 @@ function checks(){
    [M.slip<2*LBF,M.slip<2*LBF?'The roller may slip':'The roller grips well',`It can pull with about ${(M.slip/LBF).toFixed(1)} lb before the ribbon slips, against about 0.5 lb of drag.`],
    [false,'The motor has room to spare',`It needs about ${M.torque.toFixed(1)} N·cm. A standard NEMA 17 is rated for about 40, so no gearbox is needed.`],
    [false,'The roller needs its own bearings',`The ribbon pulls it sideways with ${side} lb. Motor shafts often allow only about 6 lb, so join them with a coupler.`],
-   [false,'It never rewinds',`The sensor sees the seam at 5 pm. The motor then moves ${inch(M.nudge)} to put the other seam at 7:00, and the other color grows.`],
-   [S.diff&&!S.fix,S.diff?S.fix?'Unequal colors are corrected':'Unequal colors cause an error':'The colors match',S.diff?`The ${Math.abs(S.diff)} in difference is ${(Math.abs(S.diff)*IN/M.L*600).toFixed(1)} minutes of error on alternate days. ${S.fix?'It goes away once the clock has measured both colors.':'Turn on the correction to remove it.'}`:'If one is cut longer, the clock can measure both and correct for it. Ribbon stretch is not modeled.'],
+   [false,'It never rewinds',`Each evening the motor runs the ribbon forward another ${ftin(M.loop+S.diff*IN-M.L)}, so every day starts with only the background color showing.`],
+   [S.diff&&!S.fix,S.diff?S.fix?'Unequal colors are corrected':'Unequal colors cause an error':'The colors match',S.diff?`The ${Math.abs(S.diff)} in difference is ${(Math.abs(S.diff)*IN/M.L*DAY).toFixed(1)} minutes of error every day. ${S.fix?'It goes away once the clock has measured the background color.':'Turn on the correction to remove it.'}`:'If one is cut longer, the clock can measure both and correct for it. Ribbon stretch is not modeled.'],
    [false,'Cut list',`Ribbon: two pieces, ${ftin(M.half)} each plus seam allowance. Board: ${ftin(M.C-M.D-.024)} long and ${((M.w+.108)/IN).toFixed(2)} in tall.`]];
   $('checks').innerHTML=rows.map(([b,h,t])=>`<li class="${b?'bad':''}"><b>${h}</b>${t}</li>`).join('');
 }
@@ -173,7 +175,8 @@ const mesh=(geo,m,p=g)=>{const o=new THREE.Mesh(geo,m);o.castShadow=o.receiveSha
 const cyl=(r,h,m,p,n=48)=>mesh(new THREE.CylinderGeometry(r,r,h,n),m,p), box=(a,b,c,m,p)=>mesh(new THREE.BoxGeometry(a,b,c),m,p);
 const Y=new THREE.Vector3(0,1,0),d=new THREE.Vector3;
 const run=(pts,t,m)=>{for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];d.set(b[0]-a[0],b[1]-a[1],b[2]-a[2]);const l=d.length(),o=cyl(t,l,m,g,8);o.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2);o.quaternion.setFromUnitVectors(Y,d.normalize())}};
-const numeral=t=>{const c=document.createElement('canvas');c.width=c.height=256;const q=c.getContext('2d');q.fillStyle='#fff';q.font='600 190px Archivo,Helvetica,Arial,sans-serif';q.textAlign='center';q.textBaseline='middle';q.fillText(t,128,136);const m=new THREE.CanvasTexture(c);m.encoding=THREE.sRGBEncoding;m.anisotropy=8;return m};
+const written=(t,k)=>{const c=document.createElement('canvas');c.width=320*k;c.height=128*k;const q=c.getContext('2d');q.fillStyle='#fff';q.font=`600 ${96*k}px Archivo,Helvetica,Arial,sans-serif`;q.textAlign='center';q.textBaseline='middle';q.fillText(t,160*k,68*k);const m=new THREE.CanvasTexture(c);m.encoding=THREE.sRGBEncoding;m.anisotropy=8;return m};
+
 
 // point, outward normal and sag at distance s along the loop
 function path(s){
@@ -210,9 +213,14 @@ function build(){
   only(at(box(bx1-bx0,w*.9,BT,C.board),(bx0+bx1)/2,yB+w/2,bz),2);
   for(let i=0,n=Math.ceil(L/.8);i<=n;i++)only(at(box(.04,.05,bBack,C.black),bx0+.1+(bx1-bx0-.2)*i/n,yT+.06,bBack/2),1);
   if(S.lip){only(at(box(bx1-bx0-.16,.006,.022,C.lip),c/2,yB-.004,zf-.006),1);only(at(box(bx1-bx0-.16,.006,bBack-zb+.005,C.lip),c/2,yB-.004,(bBack+zb-.005)/2),1)}
-  const face=bz+BT/2+.0008, put=(a,b,X,y,m)=>{const o=only(at(mesh(new THREE.PlaneGeometry(a,b),m),X,y,face),1);o.castShadow=o.receiveShadow=false}, y0=yT+.005, mark=(X,a,l)=>put(a,l,X,y0+l/2,C.white);
-  for(let h=0;h<=10;h++){const X=MARGIN+L*h/10,s=Math.min(.098,L/14);put(s,s,X,y0+.066,new THREE.MeshBasicMaterial({map:numeral(String((h+6)%12+1)),transparent:true}));
-    mark(X,.004,.028);if(h<10){mark(X+L/40,.003,.011);mark(X+L/20,.003,.018)}}
+  const face=bz+BT/2+.0008, put=(a,b,X,y,m)=>{const o=only(at(mesh(new THREE.PlaneGeometry(a,b),m),X,y,face),1);o.castShadow=o.receiveShadow=false;return o}, y0=yT+.005, em=Math.min(.024,L*.0085), mark=(X,a,l)=>put(a,l,X,y0+l/2,C.white);
+  const time=(t,X,y,e,k)=>put(e*10/3,e*4/3,X,y,new THREE.MeshBasicMaterial({map:written(t,k),transparent:true,depthWrite:false})).position.z+=.0004, eh=Math.min(.058,L*.036);
+  for(let m=0;m<=DAY;m+=5){const t=START+m,X=MARGIN+L*m/DAY,q=t%60,n=(Math.floor(t/60)+11)%12+1;
+    mark(X,q?q%15?.0018:.003:.004,q?q%30?q%15?.006:.011:.018:.028);
+    if(!q)time(n+':00',X,y0+.07,eh,2);else if(q%15===0)time(n+':'+q,X,y0+.03,em,1)}
+  // cover in front of the left margin, so the time color stays hidden until it passes the first mark
+  const cx0=-R-.014,cz=zf+.0105;A.cov=[.06,yB+w*.3,cz];only(at(box(MARGIN-cx0,w+.02,.004,C.board),(MARGIN+cx0)/2,yB+w/2-.0065,cz),1);
+  only(at(box(MARGIN-R-.055,.004,cz-bz,C.board),(MARGIN+R+.055)/2,yB-.008,(cz+bz)/2),1);
   // rollers with flanges, each held by an arm above and below
   A.rollers=[0,c].map((X,i)=>{const q=at(new THREE.Group,X,0,zc);g.add(q);at(cyl(R-.0006,w+.006,C.roll,q,64),0,yB+w/2,0);at(cyl(.004,w+.06,C.steel,q),0,yB+w/2,0);
     for(const e of[1,-1]){const f=at(cyl(R+.005,.0025,C.roll,q,64),0,yB+w/2+e*(w/2+.0045),0);if(e>0)only(f,1)}
@@ -231,7 +239,7 @@ function build(){
   const ym=yB-.075;only(at(cyl(.0095,.022,C.mark),c,yB-.037,zc),1);only(at(box(.0423,.044,.0423,C.black),c,ym,zc),1);only(at(box(.05,.05,Math.max(zc-.021,.004),C.black),c,ym,Math.max(zc-.021,.004)/2),1);
   const ex=c,ey=yB-.17;Object.assign(A,{ym,ex,ey});only(at(box(.1,.07,.035,C.case),ex,ey,.0175),1);only(at(box(.03,.018,.001,C.roll),ex-.025,ey+.012,.0355),1);
   run([[c+.012,ym-.02,zc],[c+.012,ey+.03,.014]],.0025,C.black);run([[ex+.02,ey-.035,.012],[ex+.02,.1,.012]],.0025,C.black);
-  // colour sensor looking at the back of the front run, exactly at 5:00, close to the ESP32
+  // colour sensor looking at the back of the front run, exactly at 4:30, close to the ESP32
   const xs=MARGIN+L;A.xs=xs;
   at(box(.014,.05,.0016,C.black),xs,yB+.008,zf-.0018);only(at(box(.02,.026,.014,C.black),xs,yB-.026,zf-.004),1);
   A.led=only(at(mesh(new THREE.SphereGeometry(.0028,16,12),C.led),xs,yB-.024,zf+.0035),1);
@@ -257,8 +265,8 @@ orbit.addEventListener('start',()=>fly=null);
 
 /* ---------- labels ---------- */
 const far=[0,0,99], near=(...k)=>k.includes(S.view);
-const LABELS=[['Time edge',()=>x<=M.L+.001&&!near('left')?[MARGIN+x,near('whole')?A.yB-.1:A.yB+M.w*.4,A.zf]:far],['Spring-loaded roller',()=>[near('left')?-M.R:0,near('whole')?A.yB-.1:A.yB+M.w*.55,A.zc+M.R]],['Drive roller',()=>[A.c,A.yB+M.w*.5,A.zc+M.R]],['Stepper motor',()=>[A.c+.02,A.ym,A.zc+.02]],['ESP32 and driver',()=>[A.ex+.05,A.ey,.035]],
-  ['Seam sensor',()=>[A.xs+.008,A.yB-.028,A.zf]],['Spring',()=>near('left')&&S.see?[A.xsp,A.ym0,A.zs]:far],['Sliding frame',()=>near('left')&&S.see?[A.xfr,A.yT-.004,A.pz]:far],['Coupler',()=>near('motor')?[A.c+.01,A.yB-.037,A.zc]:far],['Number board',()=>near('whole')?[A.c*.3,A.bTop+.03,A.zf]:far]]
+const LABELS=[['Time edge',()=>!S.day&&x<=M.L+.001&&!near('left')?[MARGIN+x,near('whole')?A.yB-.1:A.yB+M.w*.4,A.zf]:far],['Spring-loaded roller',()=>near('left')&&!S.see?far:[near('left')?-M.R:0,near('whole')?A.yB-.1:A.yB+M.w*.55,A.zc+M.R]],['Drive roller',()=>[A.c,A.yB+M.w*.5,A.zc+M.R]],['Stepper motor',()=>[A.c+.02,A.ym,A.zc+.02]],['ESP32 and driver',()=>[A.ex+.05,A.ey,.035]],
+  ['Seam sensor',()=>[A.xs+.008,A.yB-.028,A.zf]],['Spring',()=>near('left')&&S.see?[A.xsp,A.ym0,A.zs]:far],['Sliding frame',()=>near('left')&&S.see?[A.xfr,A.yT-.004,A.pz]:far],['Cover',()=>near('left')&&!S.see?A.cov:far],['Coupler',()=>near('motor')?[A.c+.01,A.yB-.037,A.zc]:far],['Number board',()=>near('whole')?[A.c*.3,A.bTop+.03,A.zf]:far]]
   .map(([n,f])=>{const e=document.createElement('div');e.className='lab';e.textContent=n;stage.append(e);return{e,f,w:e.offsetWidth}});
 const pv=new THREE.Vector3;
 function labels(){const used=[];for(const l of LABELS){pv.set(...l.f()).project(cam);const ok=S.labels&&pv.z<1&&Math.abs(pv.x)<1&&Math.abs(pv.y)<1;
@@ -273,22 +281,25 @@ const size=()=>{vw=stage.clientWidth||1;vh=stage.clientHeight||1;gl.setSize(vw,v
 /* ---------- time ---------- */
 const flip=()=>{const l=len(S.day);x-=l;base+=l;S.day=1-S.day;passed=false};
 function step(dt){
-  if(!S.play)return;const goal=S.min/600*M.L,fast=M.L/5;
-  if(mode==='clock'){S.min+=dt*S.speed/60;if(S.min>=600){S.min=600;if(S.speed==='1')S.play=false;else{mode='reach';wait=.8}}x=S.min/600*M.L+err;sense()}
+  if(!S.play)return;const goal=S.min/DAY*M.L,fast=M.L/5;
+  if(mode==='clock'){S.min+=dt*S.speed/60;if(S.min>=DAY){S.min=DAY;if(S.speed==='1')S.play=false;else{mode='reach';wait=.8}}x=S.min/DAY*M.L+err;sense()}
   else if(mode==='reach'){if(x<M.L)x=Math.min(M.L,x+.02*dt);sense();if(x>=M.L)mode='five'}
   else if(mode==='five'){wait-=dt;if(wait<=0)mode='nudge'}
-  else if(mode==='nudge'){const to=est(S.day);x=Math.min(to,x+.09*dt);if(x===to){flip();err=x;S.min=0;mode='clock'}}                         // the other seam reaches 7:00
-  else if(mode==='find'){const p=x;x+=(p<M.L&&M.L-p<.04?.02:fast)*dt;if(p<=M.L&&x>=M.L){x=M.L;sense();err=0;mode='seen';wait=.8;known=true}else if(x>=len(S.day))flip()}
-  else if(mode==='learn'){x+=2*fast*dt;if(!passed&&x>=M.L){x=M.L;sense();if(meas[0]!==null&&meas[1]!==null){err=0;mode='seen';wait=.8;known=true}}else if(x>=len(S.day))flip()}
+  else if(mode==='nudge'){                                                        // overnight: time color runs off, background fills the front
+    if(!S.day){x+=fast*dt;if(x>=len(0))flip()}
+    else if(x<M.L){x=Math.min(M.L,x+fast*dt);sense()}
+    else{const to=Math.max(x,est(1));x=Math.min(to,x+.09*dt);if(x===to){flip();err=x;S.min=0;mode='clock'}}}
+  else if(mode==='find'){const p=x;x+=(p<M.L&&M.L-p<.04?.02:fast)*dt;if(p<=M.L&&x>=M.L){x=M.L;sense();known=true;if(S.day)mode='nudge';else{err=0;mode='seen';wait=.8}}else if(x>=len(S.day))flip()}
+  else if(mode==='learn'){x+=2*fast*dt;if(!passed&&x>=M.L){x=M.L;sense();if(!S.day&&meas[0]!==null&&meas[1]!==null){err=0;mode='seen';wait=.8;known=true}}else if(x>=len(S.day))flip()}
   else if(mode==='seen'){wait-=dt;if(wait<=0)mode='go'}
   else if(mode==='go'){x=Math.max(goal,x-fast*dt);if(x<=goal)mode='clock'}}
 function readout(){
-  const mm=mode==='clock'?S.min:mode==='reach'||mode==='five'||mode==='nudge'?600:clamp(x/M.L*600,0,600),t=Math.floor(mm+1e-6),h=Math.floor(t/60)+7;
+  const mm=mode==='clock'?S.min:mode==='reach'||mode==='five'||mode==='nudge'||S.day?DAY:clamp(x/M.L*DAY,0,DAY),t=Math.floor(START+mm+1e-6),h=Math.floor(t/60);
   $('clock').textContent=`${(h-1)%12+1}:${String(t%60).padStart(2,'0')} ${h<12?'am':'pm'}`;
   if(document.activeElement!==$('time')||S.play)$('time').value=mm;$('play').textContent=S.play?'Pause':'Play';
-  $('state').textContent=!S.play?'Paused':{clock:'',reach:'Moving on until the seam reaches the sensor',learn:'Running the ribbon around to measure both colors',five:'Seam at the sensor: this is 5:00',nudge:'Moving the other seam to 7:00',find:'Running forward until the sensor sees a seam',seen:'Seam found: this is 5:00',go:'Backing up to the current time'}[mode];
-  const me=err/M.L*600,off=Math.abs(me)<.05?'None':`${Math.abs(me).toFixed(1)} min ${me<0?'slow':'fast'}`,size=d=>meas[d]===null?'Not yet':((M.half+(d?0:S.diff*IN))/IN).toFixed(2)+'″';
-  const rows=[['Edge past 7:00',(Math.min(x,M.L)/FT).toFixed(2)+' ft'],['Growing color',S.day?'Second':'First'],['Roller turns today',(x/(2*PI*M.R)).toFixed(2)],['Seam at sensor',Math.abs(x-M.L)<.004?'Yes':'No'],['Motor knows position',known?'Yes':'No'],['Time error',off],['First color measured',size(0)],['Second color measured',size(1)],['Ribbon loop length',ftin(M.loop+S.diff*IN)]];
+  $('state').textContent=!S.play?'Paused':{clock:'',reach:'Moving on until the seam reaches the sensor',learn:'Running the ribbon around to measure both colors',five:'Seam at the sensor: this is 4:30',nudge:'Overnight: running the ribbon around to a fresh start',find:'Running forward until the sensor sees a seam',seen:'Seam found: this is 4:30',go:'Backing up to the current time'}[mode];
+  const me=err/M.L*DAY,off=Math.abs(me)<.05?'None':`${Math.abs(me).toFixed(1)} min ${me<0?'slow':'fast'}`,size=d=>meas[d]===null?'Not yet':((M.half+(d?S.diff*IN:0))/IN).toFixed(2)+'″';
+  const rows=[['Edge past 7:30',((S.day?M.L:Math.min(x,M.L))/FT).toFixed(2)+' ft'],['Roller turns today',((x+(S.day?len(0):0))/(2*PI*M.R)).toFixed(2)],['Seam at sensor',Math.abs(x-M.L)<.004?'Yes':'No'],['Motor knows position',known?'Yes':'No'],['Time error',off],['Time color measured',size(0)],['Background measured',size(1)],['Ribbon loop length',ftin(M.loop+S.diff*IN)]];
   const html=rows.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('');if(html!==readout.h)$('read').innerHTML=readout.h=html}
 let last=performance.now();
 function frame(now){
